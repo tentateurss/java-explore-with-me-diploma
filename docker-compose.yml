@@ -13,6 +13,8 @@ services:
         condition: service_started
       kafka:
         condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
@@ -29,6 +31,8 @@ services:
         condition: service_started
       kafka:
         condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
@@ -132,6 +136,8 @@ services:
         condition: service_started
       kafka:
         condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
