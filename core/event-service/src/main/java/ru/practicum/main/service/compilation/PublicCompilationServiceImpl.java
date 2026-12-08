@@ -11,16 +11,14 @@ import ru.practicum.main.mapper.CompilationMapper;
 import ru.practicum.main.model.Compilation;
 import ru.practicum.main.model.Event;
 import ru.practicum.main.repository.CompilationRepository;
-import ru.practicum.stats.client.StatsClient;
-import ru.practicum.stats.dto.ViewStats;
+import ru.practicum.ewm.stats.proto.RecommendedEventProto;
+import ru.practicum.stats.client.AnalyzerClient;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static ru.practicum.stats.dto.util.DateTimeFormatters.STANDARD;
 
 @Service
 @Slf4j
@@ -28,7 +26,7 @@ import static ru.practicum.stats.dto.util.DateTimeFormatters.STANDARD;
 public class PublicCompilationServiceImpl implements PublicCompilationService {
 
     private final CompilationRepository compilationRepository;
-    private final StatsClient statsClient;
+    private final AnalyzerClient analyzerClient;
 
     @Override
     public List<CompilationDto> getCompilations(Boolean pinned, int from, int size) {
@@ -71,50 +69,16 @@ public class PublicCompilationServiceImpl implements PublicCompilationService {
         if (eventIds == null || eventIds.isEmpty()) {
             return Map.of();
         }
-
         try {
-            List<String> uris = eventIds.stream()
-                    .map(id -> "/events/" + id)
-                    .collect(Collectors.toList());
-
-            LocalDateTime start = LocalDateTime.of(2020, 1, 1, 0, 0, 0);
-            LocalDateTime end = LocalDateTime.now().plusDays(1);
-
-            List<ViewStats> viewStats = statsClient.getStats(
-                    start.format(STANDARD),
-                    end.format(STANDARD),
-                    uris.toArray(new String[0]),
-                    false
-            ).getBody();
-
-            if (viewStats == null) {
-                return Map.of();
-            }
-
-            Map<Long, Long> viewsMap = viewStats.stream()
-                    .collect(Collectors.toMap(
-                            stat -> extractEventIdFromUri(stat.getUri()),
-                            ViewStats::getHits
-                    ));
-
-            return eventIds.stream()
-                    .collect(Collectors.toMap(
-                            id -> id,
-                            id -> new EventStatistics(0L, viewsMap.getOrDefault(id, 0L))
-                    ));
-
+            Map<Long, Double> ratings = analyzerClient.getInteractionsCount(eventIds)
+                    .collect(Collectors.toMap(RecommendedEventProto::getEventId, RecommendedEventProto::getScore));
+            return eventIds.stream().collect(Collectors.toMap(id -> id,
+                    id -> new EventStatistics(0L, ratings.getOrDefault(id, 0.0))));
         } catch (Exception e) {
-            log.error("Ошибка при получении статистики из сервиса статистики", e);
-            return eventIds.stream()
-                    .collect(Collectors.toMap(
-                            id -> id,
-                            id -> new EventStatistics(0L, 0L)
-                    ));
+            log.error("Ошибка при получении рейтинга мероприятий", e);
+            return eventIds.stream().collect(Collectors.toMap(id -> id,
+                    id -> new EventStatistics(0L, 0.0)));
         }
     }
 
-    private Long extractEventIdFromUri(String uri) {
-        String[] parts = uri.split("/");
-        return Long.parseLong(parts[parts.length - 1]);
-    }
 }

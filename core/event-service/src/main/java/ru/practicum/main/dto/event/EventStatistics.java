@@ -14,5 +14,5 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class EventStatistics {
     private long confirmedRequests;
-    private long views;
+    private double rating;
 }

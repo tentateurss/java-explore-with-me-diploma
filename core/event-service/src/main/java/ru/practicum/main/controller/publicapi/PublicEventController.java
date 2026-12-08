@@ -66,12 +66,24 @@ public class PublicEventController {
                 publicEventService.getAllEvents(params);
     }
 
+    @PutMapping("/{eventId}/like")
+    public void likeEvent(@PathVariable Long eventId, @RequestHeader("X-EWM-USER-ID") long userId) {
+        log.info("Публичный АПИ: лайк мероприятия id={} пользователем id={}", eventId, userId);
+        publicEventService.likeEvent(eventId, userId);
+    }
+
+    @GetMapping("/recommendations")
+    public List<EventShortDto> getRecommendations(@RequestHeader("X-EWM-USER-ID") long userId) {
+        log.info("Публичный АПИ: получение рекомендаций пользователя id={}", userId);
+        return publicEventService.getRecommendations(userId);
+    }
+
     @GetMapping("/{id}")
     public EventFullDto getEventById(
             @PathVariable Long id,
-            HttpServletRequest request) {
+            @RequestHeader("X-EWM-USER-ID") long userId) {
         log.info("Публичный АПИ: получение информации о событии id={}", id);
-        return publicEventService.getEventById(id, request);
+        return publicEventService.getEventById(id, userId);
     }
 
     private List<EventShortDto> getEventsBySubscription(EventSearchParams params, Long userId) {

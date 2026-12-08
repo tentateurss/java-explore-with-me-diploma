@@ -17,4 +17,8 @@ public interface RequestCountClient {
     Map<Long, Long> getConfirmedCounts(
             @RequestParam("eventIds") List<Long> eventIds
     );
+
+    @GetMapping("/internal/requests/confirmed")
+    boolean hasConfirmedRequest(@RequestParam("userId") Long userId,
+                                @RequestParam("eventId") Long eventId);
 }

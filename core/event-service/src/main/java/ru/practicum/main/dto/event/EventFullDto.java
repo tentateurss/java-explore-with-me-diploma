@@ -41,7 +41,7 @@ public class EventFullDto {
 
     private Long confirmedRequests;
 
-    private Long views;
+    private double rating;
 
     private Boolean requestModeration;
 }
