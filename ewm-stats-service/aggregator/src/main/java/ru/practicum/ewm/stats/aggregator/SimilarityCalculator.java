@@ -59,6 +59,11 @@ public class SimilarityCalculator {
             double deltaMin = Math.min(newWeight, otherWeight) - Math.min(oldWeight, otherWeight);
 
             double currentMinSum = previousMinSum + deltaMin;
+
+            if (currentMinSum == 0.0) {
+                continue;
+            }
+
             pairSums.put(second, currentMinSum);
 
             double denominator = Math.sqrt(
