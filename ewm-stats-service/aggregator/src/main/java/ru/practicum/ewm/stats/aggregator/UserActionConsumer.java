@@ -13,6 +13,9 @@ import ru.practicum.ewm.stats.avro.UserActionAvro;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 @Component
@@ -34,6 +37,8 @@ public class UserActionConsumer {
         UserActionAvro action = new SpecificDatumReader<UserActionAvro>(UserActionAvro.getClassSchema())
                 .read(null, DecoderFactory.get().binaryDecoder(payload, null));
 
+        List<CompletableFuture<?>> deliveries = new ArrayList<>();
+
         for (EventSimilarityAvro similarity : calculator.update(action)) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
 
@@ -46,12 +51,14 @@ public class UserActionConsumer {
 
             String key = similarity.getEventA() + ":" + similarity.getEventB();
 
-            try {
-                kafkaTemplate.send(SIMILARITY_TOPIC, key, output.toByteArray()).get();
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                throw error;
-            }
+            deliveries.add(kafkaTemplate.send(SIMILARITY_TOPIC, key, output.toByteArray()));
+        }
+
+        try {
+            CompletableFuture.allOf(deliveries.toArray(new CompletableFuture[0])).get();
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw error;
         }
     }
 }
