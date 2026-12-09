@@ -48,6 +48,10 @@ public class SimilarityCalculator {
             double otherWeight = other.getValue()
                     .getOrDefault(userId, 0.0);
 
+            if (otherWeight == 0.0) {
+                continue;
+            }
+
             long first = Math.min(eventId, otherId);
             long second = Math.max(eventId, otherId);
 
@@ -59,11 +63,6 @@ public class SimilarityCalculator {
             double deltaMin = Math.min(newWeight, otherWeight) - Math.min(oldWeight, otherWeight);
 
             double currentMinSum = previousMinSum + deltaMin;
-
-            if (currentMinSum == 0.0) {
-                continue;
-            }
-
             pairSums.put(second, currentMinSum);
 
             double denominator = Math.sqrt(

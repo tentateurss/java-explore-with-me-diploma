@@ -71,13 +71,14 @@ class SimilarityCalculatorTest {
                 0.000001
         );
 
-        List<EventSimilarityAvro> changed = calculator.update(action(3, 70, ActionTypeAvro.REGISTER));
+        assertTrue(calculator.update(action(3, 70, ActionTypeAvro.REGISTER)).isEmpty());
 
-        assertEquals(
-                0.4 / Math.sqrt(1.6 * 1.0),
-                changed.get(0).getScore(),
-                0.000001
-        );
+        List<EventSimilarityAvro> changed = calculator.update(action(3, 20, ActionTypeAvro.VIEW));
+
+        assertEquals(1, changed.size());
+        assertEquals(20L, changed.get(0).getEventA());
+        assertEquals(70L, changed.get(0).getEventB());
+        assertEquals(0.8 / Math.sqrt(1.4 * 1.6), changed.get(0).getScore(), 0.000001);
     }
 
     @Test
@@ -91,6 +92,19 @@ class SimilarityCalculatorTest {
         assertEquals(1, result.size());
         assertEquals(10L, result.get(0).getEventA());
         assertEquals(30L, result.get(0).getEventB());
+    }
+    @Test
+    void updatesOnlyEventsSharedByCurrentUser() {
+        calculator.update(action(4, 5, ActionTypeAvro.REGISTER));
+        calculator.update(action(4, 3, ActionTypeAvro.REGISTER));
+        calculator.update(action(2, 2, ActionTypeAvro.REGISTER));
+
+        List<EventSimilarityAvro> result = calculator.update(action(2, 3, ActionTypeAvro.REGISTER));
+
+        assertEquals(1, result.size());
+        assertEquals(2L, result.get(0).getEventA());
+        assertEquals(3L, result.get(0).getEventB());
+        assertEquals(0.8 / Math.sqrt(0.8 * 1.6), result.get(0).getScore(), 0.000001);
     }
     private UserActionAvro action(long userId, long eventId, ActionTypeAvro type) {
         return UserActionAvro.newBuilder()
