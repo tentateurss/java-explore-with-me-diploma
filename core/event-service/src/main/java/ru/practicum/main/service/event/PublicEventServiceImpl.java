@@ -1,6 +1,5 @@
 package ru.practicum.main.service.event;
 
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -11,19 +10,23 @@ import ru.practicum.main.dto.event.EventSearchParams;
 import ru.practicum.main.dto.event.EventShortDto;
 import ru.practicum.main.dto.event.EventStatistics;
 import ru.practicum.main.enums.EventState;
+import ru.practicum.main.exception.BadRequestException;
 import ru.practicum.main.exception.NotFoundException;
 import ru.practicum.main.mapper.EventMapper;
 import ru.practicum.main.model.Event;
 import ru.practicum.main.repository.EventRepository;
-import ru.practicum.stats.client.StatsClient;
-import ru.practicum.stats.dto.ViewStats;
+import ru.practicum.main.client.RequestCountClient;
+import ru.practicum.ewm.stats.proto.RecommendedEventProto;
+import ru.practicum.stats.client.AnalyzerClient;
+import ru.practicum.stats.client.CollectorClient;
+import ru.practicum.ewm.stats.proto.ActionTypeProto;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static ru.practicum.stats.dto.util.DateTimeFormatters.STANDARD;
 
 @Service
 @Slf4j
@@ -32,7 +35,9 @@ public class PublicEventServiceImpl implements PublicEventService {
 
     private final EventRepository eventRepository;
     private final ConfirmedRequestCounter confirmedRequestCounter;
-    private final StatsClient statsClient;
+    private final CollectorClient collectorClient;
+    private final RequestCountClient requestCountClient;
+    private final AnalyzerClient analyzerClient;
 
     @Override
     public List<EventShortDto> getAllEvents(EventSearchParams params) {
@@ -53,7 +58,6 @@ public class PublicEventServiceImpl implements PublicEventService {
         log.info("PublicEventService: получение событий с параметрами {}.", params);
 
 
-        saveHit(params.getRequest());
 
         if (params.getFrom() == null) {
             params.setFrom(0);
@@ -124,9 +128,6 @@ public class PublicEventServiceImpl implements PublicEventService {
                     .collect(Collectors.toList());
         }
 
-        Map<Long, Long> confirmedRequestsMap = confirmedRequestCounter.countConfirmed(
-                events.stream().map(Event::getId).toList()
-        );
 
         Map<Long, EventStatistics> statsMap = getEventStatistics(events);
 
@@ -136,20 +137,59 @@ public class PublicEventServiceImpl implements PublicEventService {
                 .collect(Collectors.toList());
 
         if ("VIEWS".equals(params.getSort())) {
-            result.sort((e1, e2) -> Long.compare(e2.getViews(), e1.getViews()));
+            result.sort((e1, e2) -> Double.compare(e2.getRating(), e1.getRating()));
         }
 
         return result;
     }
 
     @Override
-    public EventFullDto getEventById(Long id, HttpServletRequest request) {
+    public void likeEvent(Long eventId, long userId) {
+        Event event = eventRepository.findByIdAndState(eventId, EventState.PUBLISHED)
+                .orElseThrow(() -> new NotFoundException("Опубликованное мероприятие с id=" + eventId + " не найдено"));
+
+        if (event.getEventDate().isAfter(LocalDateTime.now()) ||
+                !requestCountClient.hasConfirmedRequest(userId, eventId)) {
+            throw new BadRequestException("Поставить лайк можно только после посещения мероприятия");
+        }
+
+        collectorClient.collectUserAction(userId, eventId, ActionTypeProto.ACTION_LIKE, Instant.now());
+    }
+
+    @Override
+    public List<EventShortDto> getRecommendations(long userId) {
+        List<Long> ids = analyzerClient.getRecommendationsForUser(userId, 10)
+                .map(RecommendedEventProto::getEventId)
+                .toList();
+
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, Event> events = eventRepository.findAllById(ids).stream()
+                .filter(event -> event.getState() == EventState.PUBLISHED)
+                .collect(Collectors.toMap(Event::getId, event -> event));
+
+        if (events.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, EventStatistics> stats = getEventStatistics(List.copyOf(events.values()));
+
+        return ids.stream()
+                .filter(events::containsKey)
+                .map(id -> EventMapper.toShortDto(events.get(id), stats.get(id)))
+                .toList();
+    }
+
+    @Override
+    public EventFullDto getEventById(Long id, long userId) {
         log.info("PublicEventService: получение события по id={}", id);
 
         Event event = eventRepository.findByIdAndState(id, EventState.PUBLISHED)
                 .orElseThrow(() -> new NotFoundException(String.format("Опубликованное событие с id=%d не найдено", id)));
 
-        saveHit(request);
+        collectorClient.collectUserAction(userId, id, ActionTypeProto.ACTION_VIEW, Instant.now());
 
         Map<Long, EventStatistics> statsMap = getEventStatistics(List.of(event));
         EventStatistics stats = statsMap.getOrDefault(id, new EventStatistics(0, 0));
@@ -161,81 +201,18 @@ public class PublicEventServiceImpl implements PublicEventService {
         if (events == null || events.isEmpty()) {
             return Map.of();
         }
-
         try {
-            Map<Long, Long> confirmedRequestsMap = confirmedRequestCounter.countConfirmed(
-                    events.stream().map(Event::getId).toList()
-            );
-
-            List<String> uris = events.stream()
-                    .map(event -> "/events/" + event.getId())
-                    .collect(Collectors.toList());
-
-            log.info("=== GETTING STATS FOR URIS: {}", uris);
-
-            LocalDateTime start = LocalDateTime.of(2020, 1, 1, 0, 0, 0);
-            LocalDateTime end = LocalDateTime.now().plusDays(1);
-
-            List<ViewStats> viewStats = statsClient.getStats(
-                    start.format(STANDARD),
-                    end.format(STANDARD),
-                    uris.toArray(new String[0]),
-                    true
-            ).getBody();
-
-            log.info("=== VIEW STATS RESPONSE: {}", viewStats);
-
-            Map<Long, Long> viewsMap = Map.of();
-            if (viewStats != null && !viewStats.isEmpty()) {
-                viewsMap = viewStats.stream()
-                        .collect(Collectors.toMap(
-                                stat -> extractEventIdFromUri(stat.getUri()),
-                                ViewStats::getHits
-                        ));
-            }
-
-            log.info("=== VIEWS MAP: {}", viewsMap);
-
-            Map<Long, Long> finalViewsMap = viewsMap;
-            return events.stream()
-                    .collect(Collectors.toMap(
-                            Event::getId,
-                            event -> new EventStatistics(
-                                    confirmedRequestsMap.getOrDefault(event.getId(), 0L),
-                                    finalViewsMap.getOrDefault(event.getId(), 0L)
-                            )
-                    ));
-
+            List<Long> ids = events.stream().map(Event::getId).toList();
+            Map<Long, Long> confirmed = confirmedRequestCounter.countConfirmed(ids);
+            Map<Long, Double> ratings = analyzerClient.getInteractionsCount(ids)
+                    .collect(Collectors.toMap(RecommendedEventProto::getEventId, RecommendedEventProto::getScore));
+            return events.stream().collect(Collectors.toMap(Event::getId,
+                    event -> new EventStatistics(confirmed.getOrDefault(event.getId(), 0L),
+                            ratings.getOrDefault(event.getId(), 0.0))));
         } catch (Exception e) {
-            log.error("Ошибка при получении статистики из сервиса статистики", e);
-            return events.stream()
-                    .collect(Collectors.toMap(
-                            Event::getId,
-                            event -> new EventStatistics(0L, 0L)
-                    ));
-        }
-    }
-
-    private Long extractEventIdFromUri(String uri) {
-        String[] parts = uri.split("/");
-        return Long.parseLong(parts[parts.length - 1]);
-    }
-
-    private void saveHit(HttpServletRequest request) {
-        try {
-            String uri = request.getRequestURI();
-            String ip = request.getRemoteAddr();
-            log.info("=== SAVING HIT: uri={}, ip={}", uri, ip);
-
-            statsClient.saveHit(
-                    "ewm-main-service",
-                    uri,
-                    ip,
-                    LocalDateTime.now()
-            );
-            log.info("=== HIT SAVED SUCCESSFULLY");
-        } catch (Exception e) {
-            log.error("=== FAILED TO SAVE HIT: {}", e.getMessage(), e);
+            log.error("Ошибка при получении статистики мероприятий", e);
+            return events.stream().collect(Collectors.toMap(Event::getId,
+                    event -> new EventStatistics(0L, 0.0)));
         }
     }
 }

@@ -18,7 +18,10 @@ import ru.practicum.main.repository.ParticipationRequestRepository;
 import feign.FeignException;
 import ru.practicum.main.client.RequestEventClient;
 import ru.practicum.main.client.RequestUserClient;
+import ru.practicum.ewm.stats.proto.ActionTypeProto;
+import ru.practicum.stats.client.CollectorClient;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +35,7 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
     private final RequestUserClient requestUserClient;
     private final ParticipationRequestRepository requestRepository;
     private final RequestEventClient requestEventClient;
+    private final CollectorClient collectorClient;
 
     @Override
     public List<ParticipationRequestDto> getUserRequests(Long userId) {
@@ -77,6 +81,7 @@ public class ParticipationRequestServiceImpl implements ParticipationRequestServ
         }
 
         request = requestRepository.save(request);
+        collectorClient.collectUserAction(userId, eventId, ActionTypeProto.ACTION_REGISTER, Instant.now());
         log.info("Request created: id={}, status={}", request.getId(), request.getStatus());
 
         return ParticipationRequestMapper.toDto(request);

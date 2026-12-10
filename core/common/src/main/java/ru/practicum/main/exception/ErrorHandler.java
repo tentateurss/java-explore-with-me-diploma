@@ -3,6 +3,7 @@ package ru.practicum.main.exception;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -33,6 +34,14 @@ public class ErrorHandler {
     public ApiError handleBadRequest(BadRequestException e) {
         log.warn("Bad request: {}", e.getMessage());
         return new ApiError(HttpStatus.BAD_REQUEST, "Bad request", e.getMessage());
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiError handleMissingHeader(MissingRequestHeaderException e) {
+        log.warn("Отсутствует обязательный заголовок: {}", e.getHeaderName());
+        return new ApiError(HttpStatus.BAD_REQUEST, "Некорректный запрос",
+                "Отсутствует обязательный заголовок: " + e.getHeaderName());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

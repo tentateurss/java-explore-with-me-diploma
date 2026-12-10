@@ -23,8 +23,8 @@ import ru.practicum.main.dto.user.UserDto;
 import ru.practicum.main.repository.CategoryRepository;
 import ru.practicum.main.repository.EventRepository;
 import ru.practicum.main.client.UserClient;
-import ru.practicum.stats.client.StatsClient;
-import ru.practicum.stats.dto.ViewStats;
+import ru.practicum.ewm.stats.proto.RecommendedEventProto;
+import ru.practicum.stats.client.AnalyzerClient;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -32,7 +32,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static ru.practicum.stats.dto.util.DateTimeFormatters.STANDARD;
 
 @Slf4j
 @Service
@@ -46,7 +45,7 @@ public class EventServiceImpl implements EventService {
     private final UserClient userClient;
     private final CategoryRepository categoryRepository;
     private final ConfirmedRequestCounter confirmedRequestCounter;
-    private final StatsClient statsClient;
+    private final AnalyzerClient analyzerClient;
 
     @Override
     public List<EventShortDto> getEvents(Long userId, Integer from, Integer size) {
@@ -266,58 +265,19 @@ public class EventServiceImpl implements EventService {
         if (events == null || events.isEmpty()) {
             return Map.of();
         }
-
         try {
-            Map<Long, Long> confirmedRequestsMap = confirmedRequestCounter.countConfirmed(
-                    events.stream().map(Event::getId).toList()
-            );
-
-            List<String> uris = events.stream()
-                    .map(event -> "/events/" + event.getId())
-                    .collect(Collectors.toList());
-
-            LocalDateTime start = LocalDateTime.of(2020, 1, 1, 0, 0, 0);
-            LocalDateTime end = LocalDateTime.now().plusDays(1);
-
-            List<ViewStats> viewStats = statsClient.getStats(
-                    start.format(STANDARD),
-                    end.format(STANDARD),
-                    uris.toArray(new String[0]),
-                    true
-            ).getBody();
-
-            Map<Long, Long> viewsMap = Map.of();
-            if (viewStats != null && !viewStats.isEmpty()) {
-                viewsMap = viewStats.stream()
-                        .collect(Collectors.toMap(
-                                stat -> extractEventIdFromUri(stat.getUri()),
-                                ViewStats::getHits
-                        ));
-            }
-
-            Map<Long, Long> finalViewsMap = viewsMap;
-            return events.stream()
-                    .collect(Collectors.toMap(
-                            Event::getId,
-                            event -> new EventStatistics(
-                                    confirmedRequestsMap.getOrDefault(event.getId(), 0L),
-                                    finalViewsMap.getOrDefault(event.getId(), 0L)
-                            )
-                    ));
-
+            List<Long> ids = events.stream().map(Event::getId).toList();
+            Map<Long, Long> confirmed = confirmedRequestCounter.countConfirmed(ids);
+            Map<Long, Double> ratings = analyzerClient.getInteractionsCount(ids)
+                    .collect(Collectors.toMap(RecommendedEventProto::getEventId, RecommendedEventProto::getScore));
+            return events.stream().collect(Collectors.toMap(Event::getId,
+                    event -> new EventStatistics(confirmed.getOrDefault(event.getId(), 0L),
+                            ratings.getOrDefault(event.getId(), 0.0))));
         } catch (Exception e) {
-            log.error("Ошибка при получении статистики из сервиса статистики", e);
-            return events.stream()
-                    .collect(Collectors.toMap(
-                            Event::getId,
-                            event -> new EventStatistics(0L, 0L)
-                    ));
+            log.error("Ошибка при получении статистики мероприятий", e);
+            return events.stream().collect(Collectors.toMap(Event::getId,
+                    event -> new EventStatistics(0L, 0.0)));
         }
-    }
-
-    private Long extractEventIdFromUri(String uri) {
-        String[] parts = uri.split("/");
-        return Long.parseLong(parts[parts.length - 1]);
     }
 
     private UserDto getUserById(Long userId) {

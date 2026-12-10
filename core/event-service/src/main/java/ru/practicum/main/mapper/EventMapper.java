@@ -35,7 +35,7 @@ public class EventMapper {
         dto.setInitiator(new UserShortDto(event.getInitiatorId(), event.getInitiatorName()));
         dto.setParticipantLimit(event.getParticipantLimit());
         dto.setConfirmedRequests(stats != null ? stats.getConfirmedRequests() : 0L);
-        dto.setViews(stats != null ? stats.getViews() : 0L);
+        dto.setRating(stats != null ? stats.getRating() : 0.0);
         dto.setRequestModeration(event.getRequestModeration());
 
         return dto;
@@ -52,7 +52,7 @@ public class EventMapper {
         dto.setEventDate(event.getEventDate());
         dto.setInitiator(new UserShortDto(event.getInitiatorId(), event.getInitiatorName()));
         dto.setConfirmedRequests(stats != null ? stats.getConfirmedRequests() : 0L);
-        dto.setViews(stats != null ? stats.getViews() : 0L);
+        dto.setRating(stats != null ? stats.getRating() : 0.0);
 
         return dto;
     }
