@@ -29,6 +29,8 @@ import static ru.practicum.stats.dto.util.DateTimeFormatters.PATTERN;
 @Validated
 public class PublicEventController {
 
+    private static final String USER_ID_HEADER = "X-EWM-USER-ID";
+
     private final PublicEventService publicEventService;
     private final SubscriptionAuthorsClient subscriptionAuthorsClient;
 
@@ -67,13 +69,13 @@ public class PublicEventController {
     }
 
     @PutMapping("/{eventId}/like")
-    public void likeEvent(@PathVariable Long eventId, @RequestHeader("X-EWM-USER-ID") long userId) {
+    public void likeEvent(@PathVariable Long eventId, @RequestHeader(USER_ID_HEADER) long userId) {
         log.info("Публичный АПИ: лайк мероприятия id={} пользователем id={}", eventId, userId);
         publicEventService.likeEvent(eventId, userId);
     }
 
     @GetMapping("/recommendations")
-    public List<EventShortDto> getRecommendations(@RequestHeader("X-EWM-USER-ID") long userId) {
+    public List<EventShortDto> getRecommendations(@RequestHeader(USER_ID_HEADER) long userId) {
         log.info("Публичный АПИ: получение рекомендаций пользователя id={}", userId);
         return publicEventService.getRecommendations(userId);
     }
@@ -81,7 +83,7 @@ public class PublicEventController {
     @GetMapping("/{id}")
     public EventFullDto getEventById(
             @PathVariable Long id,
-            @RequestHeader("X-EWM-USER-ID") long userId) {
+            @RequestHeader(USER_ID_HEADER) long userId) {
         log.info("Публичный АПИ: получение информации о событии id={}", id);
         return publicEventService.getEventById(id, userId);
     }
